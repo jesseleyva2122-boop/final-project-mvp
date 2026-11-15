@@ -1,0 +1,8 @@
+baseline
+optimized
+benchmark
+test_inventory
+test_sanitized
+*.o
+__pycache__/
+.DS_Store
