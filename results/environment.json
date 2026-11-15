@@ -1,0 +1,13 @@
+{
+  "architecture": "x86_64",
+  "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "compiler": "gcc (Debian 14.2.0-19) 14.2.0",
+  "flags": "-std=c11 -Wall -Wextra -Wpedantic -Werror -O2 -fno-lto",
+  "warmups": 3,
+  "batches": 20,
+  "minimum_faster_batch_ms": 5,
+  "order": "alternate baseline-first and optimized-first",
+  "setup_timing": "single build/free samples, separate from repeated scan medians",
+  "cache_sizes": "not exposed by host; no cache-boundary or hardware miss-counter claim",
+  "environment": "shared Linux container; no fixed CPU affinity or controlled power/frequency; not the proposed Mac benchmark"
+}

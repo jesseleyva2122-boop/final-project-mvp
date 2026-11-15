@@ -1,0 +1,6 @@
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -O2 -fno-lto baseline.c -o baseline
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -O2 -fno-lto optimized.c -o optimized
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -O2 -fno-lto -DINVENTORY_LIBRARY -c baseline.c -o baseline.o
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -O2 -fno-lto -DINVENTORY_LIBRARY -c optimized.c -o optimized.o
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -O2 -fno-lto benchmark.c baseline.o optimized.o -o benchmark
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -O2 -fno-lto test_inventory.c baseline.o optimized.o -o test_inventory

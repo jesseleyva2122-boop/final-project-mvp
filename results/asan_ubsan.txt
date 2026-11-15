@@ -1,0 +1,2 @@
+PASS allocation balance zero after all success and injected failure cases
+PASS empty, maximum product, zero quantity, random ordered/shuffled, descriptions/order, partial allocations, size overflow and repeated cleanup
