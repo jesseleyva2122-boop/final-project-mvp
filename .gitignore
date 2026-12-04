@@ -6,3 +6,6 @@ test_sanitized
 *.o
 __pycache__/
 .DS_Store
+
+optimized_O[023]
+results/reproduction/

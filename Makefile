@@ -2,13 +2,13 @@ CC = gcc
 OPT ?= -O2
 CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -Werror $(OPT) -fno-lto
 all: baseline optimized benchmark test_inventory
-baseline: baseline.c inventory.h standalone.h support.h
+baseline: baseline.c inventory.h standalone.h support.h allocation_tracker.h
 	$(CC) $(CFLAGS) baseline.c -o $@
-optimized: optimized.c inventory.h standalone.h support.h
+optimized: optimized.c inventory.h standalone.h support.h allocation_tracker.h
 	$(CC) $(CFLAGS) optimized.c -o $@
-baseline.o: baseline.c inventory.h
+baseline.o: baseline.c inventory.h allocation_tracker.h
 	$(CC) $(CFLAGS) -DINVENTORY_LIBRARY -c baseline.c -o $@
-optimized.o: optimized.c inventory.h
+optimized.o: optimized.c inventory.h allocation_tracker.h
 	$(CC) $(CFLAGS) -DINVENTORY_LIBRARY -c optimized.c -o $@
 benchmark: benchmark.c baseline.o optimized.o support.h
 	$(CC) $(CFLAGS) benchmark.c baseline.o optimized.o -o $@

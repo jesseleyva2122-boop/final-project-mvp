@@ -11,7 +11,17 @@
 #include <limits.h>
 static inline uint32_t rng_next(uint32_t *s) { uint32_t x=*s; x^=x<<13; x^=x>>17; x^=x<<5; return *s=x; }
 static inline double now_seconds(void) { struct timespec t; if(clock_gettime(CLOCK_MONOTONIC,&t)) {perror("clock_gettime");exit(1);}return (double)t.tv_sec+(double)t.tv_nsec/1e9; }
-static inline int parse_size(const char *s,size_t *out) {char *end;errno=0; if(!*s||*s=='-')return 0;unsigned long long v=strtoull(s,&end,10);if(errno||*end||v>SIZE_MAX)return 0;*out=(size_t)v;return 1;}
+static inline int parse_size(const char *text, size_t *out)
+{
+ if (text[0] == '\0' || strspn(text, "0123456789") != strlen(text))
+  return 0;
+ errno = 0;
+ unsigned long long value = strtoull(text, NULL, 10);
+ if (errno || value > SIZE_MAX)
+  return 0;
+ *out = (size_t)value;
+ return 1;
+}
 static inline int inputs(size_t n,int shuffled,Record **out,size_t **order) {
  *out=NULL;*order=NULL;
  if(n>SIZE_MAX/sizeof(Record)||n>SIZE_MAX/sizeof(size_t)||n>UINT64_MAX/UINT64_C(100000000))return 0;

@@ -15,9 +15,21 @@ int main(void){
  for(size_t fail=0;fail<17;fail++){Baseline b;assert(!baseline_build(&b,r,order,17,fail));assert(!b.head);baseline_free(&b);}
  for(size_t fail=0;fail<2;fail++){Optimized o;assert(!optimized_build(&o,r,order,17,fail));assert(!o.hot&&!o.descriptions);optimized_free(&o);}
  Baseline b;Optimized o;assert(!baseline_build(&b,NULL,NULL,SIZE_MAX,SIZE_MAX));assert(!optimized_build(&o,NULL,NULL,SIZE_MAX,SIZE_MAX));
+ Record overflow[2] = {one, one};
+ overflow[0].quantity = UINT32_MAX;
+ overflow[1].quantity = UINT32_MAX;
+ const size_t two[] = {0, 1};
+ const size_t invalid[] = {0, 2};
+ assert(!optimized_build(&o, overflow, two, 2, SIZE_MAX));
+ assert(!o.hot && !o.descriptions && o.n == 0);
+ assert(!optimized_build(&o, overflow, invalid, 2, SIZE_MAX));
+ assert(!o.hot && !o.descriptions && o.n == 0);
+ assert(!optimized_build(&o, NULL, two, 2, SIZE_MAX));
+ assert(!optimized_build(&o, overflow, NULL, 2, SIZE_MAX));
+ assert(!optimized_build(NULL, overflow, two, 2, SIZE_MAX));
  free(r);free(order);
 #ifdef TRACK_ALLOCATIONS
  assert(tracker_live==0);puts("PASS allocation balance zero after all success and injected failure cases");
 #endif
- puts("PASS empty, maximum product, zero quantity, random ordered/shuffled, descriptions/order, partial allocations, size overflow and repeated cleanup");return 0;
+ puts("PASS empty, maximum product, zero quantity, random ordered/shuffled, descriptions/order, partial allocations, size and sum overflow, invalid indices and null inputs, repeated cleanup");return 0;
 }

@@ -1,47 +1,56 @@
-# CSM Construction inventory optimization MVP
+# CSM Construction inventory scan optimization
 
-Jesse Leyva — Computer Systems Final Project Part 2
+Jesse Leyva · Computer Systems Final Project Part 3
 
-This C project totals material quantity × unit price in integer cents. The baseline uses individually allocated linked nodes containing 96-byte descriptions. The optimized version retains every description but separates it from a contiguous array of 8-byte numeric records. Both perform the same O(n) arithmetic and preserve logical traversal order.
+This project computes total material value in integer cents. The baseline allocates a linked node per record. The optimized version packs quantity and unit price into contiguous 8-byte records and stores each 96-byte description in a parallel array. Both preserve logical record order, retain the descriptions, and compute the same O(n) sum.
 
-## Build and run
+## Build and verify
 
-Requires GCC or Clang with C11 and POSIX clock_gettime, Make, and Python 3 (standard library only). On macOS, `gcc` may invoke Apple Clang; record the actual compiler when comparing results.
+Use GCC or Clang with C11 and POSIX `clock_gettime`, Make, and Python 3. The benchmark runner uses the Python standard library.
 
 ```sh
 make
 ./test_inventory
-./baseline 1048576 shuffled
-./optimized 1048576 shuffled
-python3 run_benchmarks.py
+./baseline 17 shuffled
+./optimized 17 shuffled
+./optimized 0 ordered
 ```
 
-Direct standalone builds also work:
+The first two inventory commands both return `N=17 total_cents=339098097`. The empty inventory returns `N=0 total_cents=0`. The CLI also prints build, scan, and cleanup time in seconds. The default is 65,536 ordered synthetic records. The generator uses seed 42, quantities 0–100 and prices 1–1,000,000 cents. No company data is required.
+
+Build standalone variants directly from the repository root.
 
 ```sh
-gcc -std=c11 -Wall -Wextra -Wpedantic -O2 baseline.c -o baseline
-gcc -std=c11 -Wall -Wextra -Wpedantic -O2 optimized.c -o optimized
+gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -O2 baseline.c -o baseline
+for level in 0 2 3; do
+  gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -O"$level" optimized.c -o "optimized_O$level"
+done
+./optimized_O3 17 shuffled
 ```
 
-Standalone output contains `N`, `total_cents`, and build/scan/cleanup seconds. Compare totals; timing fields will differ. Zero input is supported. Test data are synthetic, deterministic, seed 42; quantities are 0–100 and prices 1–1,000,000 cents. This is a systems experiment, not actual company inventory.
+The built-in CLI demos report a single scan. Use the benchmark harness for measurements.
 
-## Results and method
+## Reproduce the final results
 
-See [the five-section analysis document](docs/Final_Project_MVP_Jesse_Leyva.docx), [summary](results/summary.csv), [raw measurements](results/raw_batches.csv), and [environment](results/environment.json).
+```sh
+python3 run_final_benchmarks.py --trials 20 --target-ms 5 --output results/reproduction
+# Optional on Linux: prefix with taskset -c CPU using an allowed CPU number.
+```
 
-The primary build uses `-O2 -fno-lto`, separate translation units, and a volatile result sink. Each size/layout receives 3 warmup scans and 20 batches; each pair shares the same calibrated repetition count, with alternating execution order. Scan times exclude input generation, allocations, printing, and cleanup. Reported speedup is baseline median / optimized median, with IQR in the summary. Builds and frees are separate single samples, not repeated medians.
+The harness uses paired source inputs and externally linked kernels. It measures four variants in rotating order and calibrates each variant independently to at least 5 ms per scan batch. Times are normalized by repetitions. At `-O2`, a separate timed workload builds the representation, scans once and frees it. Source generation and reference checking are outside the timers. The suite runs all five sizes in ordered and seeded shuffled input and reports 20-trial medians and IQRs. The [raw measurements](results/final/raw_trials.csv), [summary](results/final/summary.csv), and [environment](results/final/environment.json) preserve this run.
 
-Five sizes (1,024–1,048,576) run in ordered and seeded shuffled layout. At 1,048,576 shuffled records, scan medians are 185.711 ms vs 0.335142 ms, or 554.13× on this particular host. Ordered traversal at that size is 37.53×. These large gains describe repeated scans of a deliberately unfavorable linked representation; they do not predict application-wide gains.
+| At 1,048,576 records | Baseline `-O2` | Optimized `-O2` | Speedup |
+| --- | ---: | ---: | ---: |
+| Ordered, scan | 11.820 ms | 0.308062 ms | 38.37× |
+| Shuffled, scan | 180.754 ms | 0.312687 ms | 578.07× |
+| Ordered, build + scan + free | 47.297 ms | 16.698 ms | 2.83× |
+| Shuffled, build + scan + free | 456.309 ms | 163.690 ms | 2.79× |
 
-**Proposal deviations:** measurements were made in a shared Linux/x86-64 AMD EPYC 9V74 environment, not the proposed Mac/ARM64 system. The faster-batch calibration target is 5 ms rather than 100 ms to keep the much slower linked measurements practical. Rerun on the target Mac with `python3 run_benchmarks.py --batches 20 --target-ms 100` for the proposed final protocol. Cache sizes, frequency, CPU affinity, and hardware cache-miss counters were not controlled or exposed. These results suggest locality and dependent-load effects; they do not directly measure cache misses.
+The shuffled optimized scan at the largest size takes 1.871607 ms at `-O0`, 0.312687 ms at `-O2`, and 0.308112 ms at `-O3`. The additional `-O3` improvement is small relative to run variability there. These numbers describe a shared, CPU-pinned Linux x86-64 run on AMD EPYC 9V74 with GCC 14.2.0. The shuffled linked list deliberately stresses pointer chasing. Lifecycle times vary with allocator and page behavior.
 
-## Correctness and memory ownership
+## Ownership and edge cases
 
-`test_inventory.c` verifies empty input, maximum uint32 product, zero quantities, random ordered/shuffled data, identical numeric fields and descriptions in logical order, size overflow, every injected node-allocation failure position, both optimized allocation failures, and repeated cleanup. A balanced recursive reference total supplies independent validation outside timings; scan and cleanup remain iterative. Production inputs are bounded to avoid uint64 total overflow. Public constructors require a valid input permutation and a representable aggregate total.
-
-Baseline ownership: N nodes plus a temporary N-pointer construction array freed before scans. Optimized ownership: one hot array and one descriptions array. Both constructors unwind partial allocations; free routines reset pointers. Input records/order are caller-owned and freed separately. Memory at 1M records: baseline nodes 112 MiB; optimized hot 8 MiB + cold 96 MiB = 104 MiB, excluding allocator overhead and temporary inputs. Numeric scanning touches only the hot 8 MiB in the optimized layout.
-
-Run instrumented checks:
+Build into an empty or uninitialized destination and free it before rebuilding. Callers retain ownership of source records and the index permutation. The optimized constructor checks null inputs, allocation-size overflow, out-of-range indices and overflow of the aggregate value. The API requires a valid permutation, including unique indices. Baseline callers must also ensure a representable total. The fast optimized scan assumes its input comes from a successful constructor or satisfies the same bounds. Both cleanup functions reset initialized destinations and allow repeated cleanup. The optimized representation owns two arrays. The baseline owns its nodes and releases its temporary pointer array before returning from construction.
 
 ```sh
 gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -O1 -g \
@@ -51,18 +60,12 @@ gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -O1 -g \
 ASAN_OPTIONS=detect_leaks=0 ./test_sanitized
 ```
 
-AddressSanitizer/UBSan pass, and the test-only allocation wrapper reports zero outstanding allocations after success/failure tests. LeakSanitizer itself cannot operate under this environment's ptrace restrictions; `results/sanitizers.txt` preserves that failure. Do not interpret the wrapper as a complete substitute for an external leak detector. On an unrestricted target, rerun with `ASAN_OPTIONS=detect_leaks=1` or Valgrind.
+ASan/UBSan and the allocation tracker passed for normal and injected-failure cases. The [verification log](results/final/correctness.txt) also records LeakSanitizer's ptrace restriction on the benchmark host. Use `ASAN_OPTIONS=detect_leaks=1` on an unrestricted host for independent leak verification.
 
-## Assembly
+## Assembly and troubleshooting
 
-Real Compiler Explorer screenshots in `images/` show both critical functions with x86-64 GCC 14.2, `-O2 -std=c11`. Local full-function output is in `assembly/`; regenerate with `make assembly` (Intel syntax is for x86). Both loops are scalar here. Baseline loads its next pointer at offset 104; optimized advances its address by 8. Multiply and accumulation remain equivalent. Improvement originates in the data representation and address dependency, not a lower algorithmic complexity or a claimed SIMD transformation.
-
-## Files and next steps
-
-- `baseline.c`, `optimized.c`, `inventory.h`: implementations and types.
-- `support.h`, `standalone.h`: reproducible inputs, recursive reference and CLI.
-- `benchmark.c`, `run_benchmarks.py`: paired measurement and statistics.
-- `test_inventory.c`, `allocation_tracker.*`: correctness/failure tests and allocation balance.
-- `results/`, `images/`, `assembly/`, `docs/`: measured evidence and report.
-
-Next: measure on the target Mac, restore the 100 ms target, compare O0/O2/O3, run an unrestricted leak detector, and evaluate end-to-end construction plus repeated scans. Preserve correctness while considering alignment or compiler vectorization as separate experiments. This MVP applies the proposal's primary hot/cold memory-layout optimization.
+- The [baseline](images/ce_baseline.jpg) and [optimized](images/ce_optimized.jpg) Compiler Explorer captures use x86-64 GCC 14.2 at `-O2`. The final scan uses the same arithmetic and layout. Locally reproduced kernel assembly for each level is under [assembly](assembly/).
+- Generate a listing with `gcc -std=c11 -O2 -DINVENTORY_LIBRARY -S -masm=intel optimized.c -o /tmp/optimized.s`. Omit `-masm=intel` on ARM. Compiler Explorer accepts the kernel and its types from `inventory.h`.
+- If Make reuses a previous optimization level, run `make clean` before changing `OPT`. The final benchmark runner builds fresh objects on each invocation.
+- A usage error means the size must contain only decimal digits and the layout must be `ordered` or `shuffled`. If memory is limited, use a smaller standalone size. The largest paired scan keeps both representations and their inputs live during construction.
+- On macOS, check `gcc --version`. Use `--cc` to select an installed compiler. Expect different measurements on ARM64. The prior MVP results remain in `results/` outside the `final/` directory.

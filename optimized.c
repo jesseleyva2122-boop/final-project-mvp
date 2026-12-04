@@ -1,26 +1,76 @@
 #define _POSIX_C_SOURCE 200809L
-/* Hot/cold split: numeric items stream contiguously; descriptions are retained. */
 #include "inventory.h"
+
 #include <stdlib.h>
 #include <string.h>
-#include <stdint.h>
+
 #include "allocation_tracker.h"
-int optimized_build(Optimized *o,const Record *r,const size_t *order,size_t n,size_t fail_after) {
- o->hot=NULL;o->descriptions=NULL;o->n=0;
- if(n>SIZE_MAX/sizeof(HotItem)||n>SIZE_MAX/96)return 0;
- if(!n)return 1;
- o->hot=(fail_after==0)?NULL:malloc(n*sizeof(*o->hot));if(!o->hot)return 0;
- o->descriptions=(fail_after==1)?NULL:malloc(n*sizeof(*o->descriptions));
- if(!o->descriptions){free(o->hot);o->hot=NULL;return 0;}
- for(size_t i=0;i<n;i++){size_t j=order[i];o->hot[i].quantity=r[j].quantity;o->hot[i].unit_cents=r[j].unit_cents;memcpy(o->descriptions[i],r[j].description,96);}
- o->n=n;return 1;
+
+int optimized_build(Optimized *out, const Record *records, const size_t *order,
+                    size_t n, size_t fail_after)
+{
+    if (out == NULL)
+        return 0;
+
+    *out = (Optimized){0};
+    if (n > SIZE_MAX / sizeof(*out->hot) ||
+        n > SIZE_MAX / sizeof(*out->descriptions))
+        return 0;
+    if (n == 0)
+        return 1;
+    if (records == NULL || order == NULL || fail_after == 0)
+        return 0;
+
+    out->hot = malloc(n * sizeof(*out->hot));
+    if (out->hot == NULL)
+        return 0;
+
+    if (fail_after != 1)
+        out->descriptions = malloc(n * sizeof(*out->descriptions));
+    if (out->descriptions == NULL) {
+        optimized_free(out);
+        return 0;
+    }
+
+    uint64_t total = 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (order[i] >= n) {
+            optimized_free(out);
+            return 0;
+        }
+        const Record *source = &records[order[i]];
+        uint64_t cost = (uint64_t)source->quantity * source->unit_cents;
+        if (cost > UINT64_MAX - total) {
+            optimized_free(out);
+            return 0;
+        }
+        total += cost;
+
+        /* Preserve logical order while keeping descriptions out of the scan. */
+        out->hot[i] = (HotItem){source->quantity, source->unit_cents};
+        memcpy(out->descriptions[i], source->description,
+               sizeof(*out->descriptions));
+    }
+    out->n = n;
+    return 1;
 }
-uint64_t optimized_total(const HotItem *items,size_t n) {
- uint64_t total=0;
- for(size_t i=0;i<n;i++)total+=(uint64_t)items[i].quantity*items[i].unit_cents;
- return total;
+
+uint64_t optimized_total(const HotItem *items, size_t n)
+{
+    /* Eight bytes per item. The next address is independent of loaded values. */
+    uint64_t total = 0;
+    for (size_t i = 0; i < n; ++i)
+        total += (uint64_t)items[i].quantity * items[i].unit_cents;
+    return total;
 }
-void optimized_free(Optimized *o){free(o->hot);free(o->descriptions);o->hot=NULL;o->descriptions=NULL;o->n=0;}
+
+void optimized_free(Optimized *inventory)
+{
+    free(inventory->hot);
+    free(inventory->descriptions);
+    *inventory = (Optimized){0};
+}
+
 #ifndef INVENTORY_LIBRARY
 #define BASELINE_PROGRAM 0
 #include "standalone.h"
